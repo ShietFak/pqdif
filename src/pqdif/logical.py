@@ -184,7 +184,7 @@ class LogicalFile:
                     raise ValidationError("observation requires a data source")
                 self.observations.append(ObservationRecordView(record, source, settings))
 
-    def validate(self) -> None:
+    def validate(self, *, allow_missing_install_time: bool = False) -> None:
         compression_mode(self.container.physical)
         _fields(
             self.container.body,
@@ -233,16 +233,14 @@ class LogicalFile:
                 active_source = RecordView(record)
             if record.type_tag == t.MONITOR_SETTINGS:
                 root = RecordView(record).body
-                _fields(
-                    root,
-                    {
-                        t.EFFECTIVE: P.TIMESTAMP,
-                        t.TIME_INSTALLED: P.TIMESTAMP,
-                        t.USE_CALIBRATION: P.BOOLEAN4,
-                        t.USE_TRANSDUCER: P.BOOLEAN4,
-                    },
-                    {},
-                )
+                fields = {
+                    t.EFFECTIVE: P.TIMESTAMP,
+                    t.USE_CALIBRATION: P.BOOLEAN4,
+                    t.USE_TRANSDUCER: P.BOOLEAN4,
+                }
+                if not allow_missing_install_time or root.get(t.TIME_INSTALLED) is not None:
+                    fields[t.TIME_INSTALLED] = P.TIMESTAMP
+                _fields(root, fields, {})
                 settings = children(root, t.CHANNEL_SETTINGS_ARRAY, t.ONE_CHANNEL_SETTING)
                 assert active_source is not None
                 count = len(

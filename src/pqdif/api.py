@@ -271,12 +271,17 @@ class PqdifFile:
 
     @classmethod
     def from_records(
-        cls, records: Iterable[Record], *, limits: Limits = DEFAULT_LIMITS, validate: bool = True
+        cls,
+        records: Iterable[Record],
+        *,
+        limits: Limits = DEFAULT_LIMITS,
+        validate: bool = True,
+        allow_missing_install_time: bool = False,
     ) -> PqdifFile:
         result = cls.__new__(cls)
         result.records, result.limits = list(records), limits
         if validate:
-            result.validate()
+            result.validate(allow_missing_install_time=allow_missing_install_time)
         return result
 
     @property
@@ -297,8 +302,8 @@ class PqdifFile:
         container.set_scalar(t.COMPRESSION_STYLE, PhysicalType.UINT4, 2 if value else 0)
         container.set_scalar(t.COMPRESSION_ALGORITHM, PhysicalType.UINT4, 1 if value else 0)
 
-    def validate(self) -> None:
-        LogicalFile(self.records).validate()
+    def validate(self, *, allow_missing_install_time: bool = False) -> None:
+        LogicalFile(self.records).validate(allow_missing_install_time=allow_missing_install_time)
 
 
 def loads(
@@ -307,17 +312,25 @@ def loads(
     limits: Limits = DEFAULT_LIMITS,
     verify_checksum: bool = True,
     validate: bool = True,
+    allow_missing_install_time: bool = False,
 ) -> PqdifFile:
     return PqdifFile.from_records(
         loads_records(data, limits=limits, verify_checksum=verify_checksum),
         limits=limits,
         validate=validate,
+        allow_missing_install_time=allow_missing_install_time,
     )
 
 
-def dumps(file: PqdifFile, *, limits: Limits | None = None, validate: bool = True) -> bytes:
+def dumps(
+    file: PqdifFile,
+    *,
+    limits: Limits | None = None,
+    validate: bool = True,
+    allow_missing_install_time: bool = False,
+) -> bytes:
     if validate:
-        file.validate()
+        file.validate(allow_missing_install_time=allow_missing_install_time)
     return dumps_records(file.records, limits=file.limits if limits is None else limits)
 
 
@@ -327,17 +340,24 @@ def read(
     limits: Limits = DEFAULT_LIMITS,
     verify_checksum: bool = True,
     validate: bool = True,
+    allow_missing_install_time: bool = False,
 ) -> PqdifFile:
     return PqdifFile.from_records(
         read_records(source, limits=limits, verify_checksum=verify_checksum),
         limits=limits,
         validate=validate,
+        allow_missing_install_time=allow_missing_install_time,
     )
 
 
 def write(
-    file: PqdifFile, target: Source, *, limits: Limits | None = None, validate: bool = True
+    file: PqdifFile,
+    target: Source,
+    *,
+    limits: Limits | None = None,
+    validate: bool = True,
+    allow_missing_install_time: bool = False,
 ) -> None:
     if validate:
-        file.validate()
+        file.validate(allow_missing_install_time=allow_missing_install_time)
     write_records(file.records, target, limits=file.limits if limits is None else limits)

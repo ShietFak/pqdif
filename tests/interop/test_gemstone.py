@@ -76,6 +76,8 @@ def test_committed_gemstone_fixtures_match_oracle_canonical_and_semantic_roundtr
     file = loads(wire)
     expected = json.loads((FIXTURES / (name + ".json")).read_text("utf-8"))
     assert canonical_file(file) == expected["records"]
+    # Fixed generator time; raw tree and self-round-trip checks miss an epoch error.
+    assert file.observations[0].start.to_datetime() == datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
     assert file.observations[0].channels[0].series[0].values == tuple(expected["values"])
     assert [
         [[list(series.values) for series in channel.series] for channel in obs.channels]

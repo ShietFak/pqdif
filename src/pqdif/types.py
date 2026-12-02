@@ -79,7 +79,8 @@ class Limits:
 
 DEFAULT_LIMITS = Limits()
 EMPTY_TAG = UUID(int=0)
-EPOCH = datetime(1900, 1, 1, tzinfo=UTC)
+# Match the IEEE reference day offset (25569 at the Unix epoch) and Gemstone.
+EPOCH = datetime(1899, 12, 30, tzinfo=UTC)
 
 
 @dataclass(frozen=True)
@@ -111,7 +112,7 @@ class Timestamp:
             raise ValueError("timestamp requires a timezone-aware datetime")
         delta = value.astimezone(UTC) - EPOCH
         if delta.days < 0:
-            raise ValueError("PQDIF timestamps cannot precede 1900-01-01")
+            raise ValueError("PQDIF timestamps cannot precede 1899-12-30")
         return cls(delta.days, delta.seconds + delta.microseconds / 1_000_000)
 
 
