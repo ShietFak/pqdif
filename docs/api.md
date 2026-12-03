@@ -56,6 +56,12 @@ path; writing to a caller stream uses its write semantics without truncating it.
 incomplete documents, future records, unknown physical encodings, or exact sequence
 work. Those operations still enforce supported compression, bounds and safe relocation.
 
+For instrument exports that omit the monitor settings installation timestamp,
+set `allow_missing_install_time=True` on read and, if rewriting the file without
+that field, on write. This tolerates only an absent `TimeInstalledTag`; if the tag
+is present it must still be a valid timestamp. All other logical checks and all
+physical checks stay enabled. No installation timestamp is inferred or added.
+
 ## Physical values
 
 `Scalar(tag, physical_type, raw)` and `Vector(tag, physical_type, raw)` validate raw
@@ -73,7 +79,11 @@ links use offsets relative to that body, not to a nested collection.
 `Timestamp(days, seconds)` keeps the exact uint32 day/binary64 seconds fields.
 `.validate()` checks wire-domain bounds. `.to_datetime()` rounds only the returned
 datetime to microseconds and explicitly rejects dates outside Python's range.
-`.from_datetime()` requires a timezone and converts to UTC. Raw timestamp bytes can
+`.from_datetime()` requires a timezone and converts to UTC. Both use the
+25569-day Unix epoch offset used by Gemstone (day zero is 1899-12-30).
+Earlier alpha code used a different datetime conversion. Files it created from
+Python datetimes should be checked against their source dates before reuse;
+existing wire timestamps are not silently shifted on rewrite. Raw timestamp bytes can
 still be preserved without interpretation, including malformed extension content.
 
 ## Identifiers

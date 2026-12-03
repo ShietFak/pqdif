@@ -22,33 +22,47 @@ def decode_collection(
     """Decode a bounded record body, retaining unknown tags and raw value bytes."""
     if len(data) > limits.max_record_bytes:
         raise PqdifFormatError("record body exceeds limit", 0)
-    remaining = limits.max_elements
+
+    class TableOnlyLink(PqdifFormatError):
+        """A child is outside a collection's exact descriptor-table allocation."""
 
     def check(start: int, size: int, end: int) -> None:
         if start < 0 or size < 0 or start + size > end:
             raise PqdifFormatError("truncated or out-of-bounds payload", start)
 
-    def collection(start: int, end: int, depth: int, collection_tag: UUID) -> Collection:
-        nonlocal remaining
-        if depth > limits.max_depth:
-            raise PqdifFormatError("collection depth exceeds limit", start)
-        check(start, 4, end)
-        count = _I32.unpack_from(data, start)[0]
-        if count < 0 or count > remaining:
-            raise PqdifFormatError("invalid element count or element limit exceeded", start)
-        remaining -= count
-        table_end = start + 4 + count * 28
-        check(start, table_end - start, end)
-        result = Collection(collection_tag)
-        allocations: list[tuple[int, int]] = []
-        # Validate *all* sibling allocations before decoding/copying any payload.
-        # Otherwise repeated links can amplify a small file into many large copies.
-        for index in range(count):
-            pos = start + 4 + index * 28
-            embedded = data[pos + 18]
-            if embedded not in (0, 1):
-                raise PqdifFormatError("invalid embedded flag", pos + 18)
-            if not embedded:
+    def disjoint(allocations: list[tuple[int, int]]) -> None:
+        allocations.sort()
+        for previous, current in zip(allocations, allocations[1:], strict=False):
+            if current[0] < previous[1]:
+                raise PqdifFormatError("overlapping element allocations", current[0])
+
+    def preflight(flat: bool) -> None:
+        remaining = limits.max_elements
+        all_allocations: list[tuple[int, int]] = []
+
+        def visit(start: int, end: int, depth: int) -> None:
+            nonlocal remaining
+            if depth > limits.max_depth:
+                raise PqdifFormatError("collection depth exceeds limit", start)
+            check(start, 4, end)
+            count = _I32.unpack_from(data, start)[0]
+            if count < 0 or count > remaining:
+                raise PqdifFormatError("invalid element count or element limit exceeded", start)
+            remaining -= count
+            table_end = start + 4 + count * 28
+            check(start, table_end - start, end)
+            if flat and depth and table_end != end:
+                raise PqdifFormatError("expected a table-only collection allocation", start)
+
+            allocations: list[tuple[int, int]] = []
+            for pos in range(start + 4, table_end, 28):
+                kind, embedded = data[pos + 16], data[pos + 18]
+                if embedded not in (0, 1):
+                    raise PqdifFormatError("invalid embedded flag", pos + 18)
+                if embedded:
+                    if kind == 1:
+                        raise PqdifFormatError("collection cannot be embedded", pos)
+                    continue
                 payload, allocated = _LINK.unpack_from(data, pos + 20)
                 if payload < table_end:
                     raise PqdifFormatError(
@@ -56,31 +70,42 @@ def decode_collection(
                     )
                 if payload % 4 or allocated % 4:
                     raise PqdifFormatError("linked payload is not four-byte aligned", pos + 20)
-                check(payload, allocated, end)
                 if allocated <= 0:
                     raise PqdifFormatError("empty linked allocation", pos + 24)
+                check(payload, allocated, len(data))
+                if not flat and payload + allocated > end:
+                    if table_end == end and depth:
+                        raise TableOnlyLink("truncated or out-of-bounds payload", payload)
+                    check(payload, allocated, end)
                 allocations.append((payload, payload + allocated))
-        allocations.sort()
-        for previous, current in zip(allocations, allocations[1:], strict=False):
-            if current[0] < previous[1]:
-                raise PqdifFormatError("overlapping element allocations", current[0])
-        for index in range(count):
-            pos = start + 4 + index * 28
+            disjoint(allocations)
+            if flat:
+                all_allocations.extend(allocations)
+            for pos in range(start + 4, table_end, 28):
+                if data[pos + 16] == 1:
+                    payload, allocated = _LINK.unpack_from(data, pos + 20)
+                    visit(payload, payload + allocated, depth + 1)
+
+        visit(0, len(data), 0)
+        if flat:
+            # Links can leave their parent table, but no two allocated ranges may alias.
+            disjoint(all_allocations)
+
+    try:
+        preflight(flat=False)
+    except TableOnlyLink:
+        preflight(flat=True)
+
+    def collection(start: int, collection_tag: UUID) -> Collection:
+        count = _I32.unpack_from(data, start)[0]
+        result = Collection(collection_tag)
+        for pos in range(start + 4, start + 4 + count * 28, 28):
             element_tag = UUID(bytes_le=data[pos : pos + 16])
             kind, physical, embedded, reserved = data[pos + 16 : pos + 20]
-            if embedded not in (0, 1):
-                raise PqdifFormatError("invalid embedded flag", pos + 18)
             payload = pos + 20
             payload_end = payload + 8
             if not embedded:
                 payload, allocated = _LINK.unpack_from(data, payload)
-                if payload < table_end:
-                    raise PqdifFormatError(
-                        "link overlaps collection table or creates cycle", pos + 20
-                    )
-                check(payload, allocated, end)
-                if allocated <= 0:
-                    raise PqdifFormatError("empty linked allocation", pos + 24)
                 payload_end = payload + allocated
             try:
                 physical_type = PhysicalType(physical)
@@ -89,9 +114,7 @@ def decode_collection(
 
             element: Element
             if kind == 1:
-                if embedded:
-                    raise PqdifFormatError("collection cannot be embedded", pos)
-                element = collection(payload, payload_end, depth + 1, element_tag)
+                element = collection(payload, element_tag)
                 element.physical_type = physical
                 element.reserved = reserved
             elif kind in (2, 3) and physical_type is not None:
@@ -135,7 +158,7 @@ def decode_collection(
 
         return result
 
-    return collection(0, len(data), 0, tag)
+    return collection(0, tag)
 
 
 def encode_collection(root: Collection, *, limits: Limits = DEFAULT_LIMITS) -> bytes:

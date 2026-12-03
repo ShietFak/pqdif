@@ -221,3 +221,30 @@ def test_sharing_cycle_and_incomplete_reference_rejected():
     series.elements.append(scalar(t.SERIES_SHARE_SERIES_INDEX, P.UINT4, 0))
     with pytest.raises(ValidationError, match="cycl"):
         LogicalFile(records).validate()
+
+
+def test_install_time_compatibility_is_explicit_and_only_accepts_absence():
+    from pqdif import dumps, loads
+    from pqdif import tags as t
+    from pqdif.physical import dumps_records
+
+    records = valid_records()
+    monitor = settings()
+    records.insert(2, monitor)
+    monitor.body.elements = [e for e in monitor.body.elements if e.tag != t.TIME_INSTALLED]
+    data = dumps_records(records)
+    with pytest.raises(ValidationError, match="TimeInstalled"):
+        loads(data)
+    file = loads(data, allow_missing_install_time=True)
+    assert file.observations[0].settings.value(t.TIME_INSTALLED) is None
+    with pytest.raises(ValidationError, match="TimeInstalled"):
+        dumps(file)
+    restored = loads(dumps(file, allow_missing_install_time=True), allow_missing_install_time=True)
+    assert restored.observations[0].settings.value(t.TIME_INSTALLED) is None
+
+    monitor.body.elements.append(scalar(t.TIME_INSTALLED, P.UINT4, 0))
+    with pytest.raises(ValidationError, match="TimeInstalled"):
+        loads(dumps_records(records), allow_missing_install_time=True)
+    monitor.body.elements = [e for e in monitor.body.elements if e.tag != t.USE_TRANSDUCER]
+    with pytest.raises(ValidationError, match="UseTransducer"):
+        loads(dumps_records(records), allow_missing_install_time=True)

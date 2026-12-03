@@ -126,3 +126,20 @@ def test_depth_element_vector_and_write_cycle_limits():
     root.elements.append(root)
     with pytest.raises(ValueError, match="cycl"):
         encode_collection(root)
+
+
+def test_collection_with_table_only_allocation_uses_record_relative_links():
+    from pqdif.codec import decode_collection, encode_collection
+
+    wire = (
+        struct.pack("<i", 1)
+        + descriptor(1, 0, 0, struct.pack("<ii", 32, 32))
+        + struct.pack("<i", 1)
+        + descriptor(3, 30, 0, struct.pack("<ii", 64, 8))
+        + struct.pack("<i", 3)
+        + b"abc\0"
+    )
+    expected = Collection(elements=[Collection(TAG, [Vector(TAG, PhysicalType.UINT1, b"abc")])])
+    parsed = decode_collection(wire)
+    assert parsed == expected
+    assert decode_collection(encode_collection(parsed)) == expected

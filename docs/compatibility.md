@@ -14,7 +14,7 @@ interoperability for tested files, not compliance with every rule of a newer edi
 | Area | Implemented and tested | Limit or qualification |
 | --- | --- | --- |
 | Physical types | All 17 types as scalars/vectors | CHAR2 scalar values are UTF-16 code units |
-| Collections | Ordered nesting, duplicates, embedded/linked values | Configurable depth/count bounds; unsafe overlap rejected |
+| Collections | Ordered nesting, duplicates, embedded/linked values | Packed and table-only nested allocations; depth/count bounds and overlap checks |
 | Headers | Signature, 64-byte base, extra bytes, reserved bytes, next links | Signed 32-bit addressing; finite complete files |
 | Checksums | Adler-32 over stored bodies; zero means unspecified | Other checksum algorithms require explicit `verify_checksum=False` |
 | Compression | Read/write record-level zlib; uncompressed container | Deprecated total-file and PKZIP, and unknown combinations rejected |
@@ -23,7 +23,7 @@ interoperability for tested files, not compliance with every rule of a newer edi
 | Numeric conversion | Explicit values, scale/offset, increment expansion, sharing, transducer ratio | Calibration and scaled timestamps raise explicitly; raw representation remains accessible |
 | NumPy | Numeric dtype mapping; read-only views for untransformed series | Optional extra; complex supported; timestamp/GUID/character vectors have no numeric array view |
 | File I/O | Paths, binary streams, memory; partial reads/writes | Reads buffer the bounded complete file; no asynchronous/live network streaming API |
-| Legacy/vendor quirks | Raw preservation where structurally safe | No permissive repair mode or vendor-specific workarounds |
+| Legacy/vendor quirks | Raw preservation where structurally safe | Explicit missing monitor installation time option; no general repair mode |
 
 ## Preservation
 
